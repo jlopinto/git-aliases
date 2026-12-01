@@ -110,4 +110,25 @@ alias gl="git log --graph --pretty=format:'%C(cyan)%h%Creset -%C(yellow)%d%Crese
 alias glme="git log --author='$(git config --get user.name)' --graph --pretty=format:'%C(cyan)%h%Creset -%C(yellow)%d%Creset %s %Cgreen(%cd) %C(magenta)<%an>%Creset' --abbrev-commit --date=short"
 
 # Branch Cleanup
-alias gone="git branch -vv | awk '/: gone]/{print \$1}' | xargs -r git branch -D"
+# Delete local branches whose upstream is gone, removing their worktree first.
+# A dirty worktree is kept with its branch; the main checkout is never removed.
+unalias gone 2>/dev/null
+gone() {
+    local main
+    main=$(git worktree list --porcelain | awk 'NR==1{print $2}')
+    git for-each-ref --format='%(refname:short)|%(upstream:track)|%(worktreepath)' refs/heads |
+        awk -F'|' '$2=="[gone]"' |
+        while IFS='|' read -r branch track wt; do
+            if [ -n "$wt" ]; then
+                if [ "$wt" = "$main" ]; then
+                    echo "skip (main checkout): $branch" >&2
+                    continue
+                fi
+                git worktree remove "$wt" || {
+                    echo "skip (dirty worktree): $branch" >&2
+                    continue
+                }
+            fi
+            git branch -D "$branch"
+        done
+}

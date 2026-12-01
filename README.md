@@ -106,6 +106,6 @@
 
 | Alias | Command |
 | --- | --- |
-| `gone` | ⚠️ Delete local branches whose upstream is gone (run `gru` first to refresh remote-tracking info). |
+| `gone` | ⚠️ Delete local branches whose upstream is gone (run `gru` first to refresh remote-tracking info). A branch checked out in a linked worktree has that worktree removed first; a dirty worktree, or the main checkout, is skipped with its branch. |
 
-> ⚠️ **Caution:** `gone` can delete branches irreversibly.
+> ⚠️ **Caution:** `gone` can delete branches and worktrees irreversibly.
