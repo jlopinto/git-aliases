@@ -111,24 +111,35 @@ alias glme="git log --author='$(git config --get user.name)' --graph --pretty=fo
 
 # Branch Cleanup
 # Delete local branches whose upstream is gone, removing their worktree first.
-# A dirty worktree is kept with its branch; the main checkout is never removed.
+# A branch whose worktree cannot be removed is kept, and listed at the end with the reason.
 unalias gone 2>/dev/null
 gone() {
-    local main
+    local main branch track wt owned err blocked=""
     main=$(git worktree list --porcelain | awk 'NR==1{print $2}')
-    git for-each-ref --format='%(refname:short)|%(upstream:track)|%(worktreepath)' refs/heads |
-        awk -F'|' '$2=="[gone]"' |
-        while IFS='|' read -r branch track wt; do
-            if [ -n "$wt" ]; then
-                if [ "$wt" = "$main" ]; then
-                    echo "skip (main checkout): $branch" >&2
-                    continue
-                fi
-                git worktree remove "$wt" || {
-                    echo "skip (dirty worktree): $branch" >&2
-                    continue
-                }
+    while IFS='|' read -r branch track wt; do
+        [ "$track" = "[gone]" ] || continue
+        if [ -n "$wt" ]; then
+            if [ "$wt" = "$main" ]; then
+                blocked+=$'\n'"- $branch: checked out in the main worktree, switch to another branch first"
+                continue
             fi
-            git branch -D "$branch"
-        done
+            # Checked before removing: git would delete part of the worktree, then stop on these files.
+            owned=$(find "$wt" ! -user "$(id -u)" -prune -print 2>/dev/null | head -5)
+            if [ -n "$owned" ]; then
+                blocked+=$'\n'"- $branch: $wt holds files you do not own (first ones below), fix their owner then run gone again"
+                blocked+=$'\n'$(printf '%s\n' "$owned" | sed 's/^/    /')
+                continue
+            fi
+            if ! err=$(git worktree remove "$wt" 2>&1); then
+                blocked+=$'\n'"- $branch: $err"
+                continue
+            fi
+        fi
+        git branch -D "$branch"
+    done < <(git for-each-ref --format='%(refname:short)|%(upstream:track)|%(worktreepath)' refs/heads)
+
+    if [ -n "$blocked" ]; then
+        echo "Not deleted:$blocked" >&2
+        return 1
+    fi
 }
